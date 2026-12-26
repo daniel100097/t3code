@@ -143,6 +143,15 @@ export const JiraIcon: Icon = (props) => (
   </svg>
 );
 
+export const YouTrackIcon: Icon = (props) => (
+  <svg {...props} viewBox="0 0 40 40" fill="none">
+    <path
+      fill="currentColor"
+      d="M0 0v40h40V0zM9.467 14.37 3.979 4.992h3.15l3.399 5.992.397.858.397-.869 3.311-5.98h3.098l-5.403 9.357v5.648H9.467zM18.288 4.992h12.037v2.637H25.78V20h-2.927V7.63h-4.565zM5 32h16v3H5z"
+    />
+  </svg>
+);
+
 export const CursorIcon: Icon = ({ className, ...props }) => (
   <svg
     {...props}

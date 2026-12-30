@@ -38,6 +38,45 @@ describe("resolveIssueLinkTarget", () => {
     expect(target?.ref).toMatchObject({ tracker: "github", host: "github.com", ...expected });
   });
 
+  it("keeps YouTrack links within the connected site, port and context path", () => {
+    const tracker = IssueTrackerKind.make("youtrack");
+    const workspace = "tickets.test:8443/Team";
+    const site = `https://${workspace}`;
+    const resolve = (url: string, connectedWorkspace = workspace) =>
+      resolveIssueLinkTarget({
+        url,
+        projects,
+        trackers: {
+          trackers: [
+            {
+              tracker,
+              displayName: "YouTrack",
+              host: "youtrack",
+              fields: { site: `https://${connectedWorkspace}` },
+              scopeNoun: "project",
+              credential: { label: "Permanent token", helpUrl: null },
+              connected: true,
+              account: "julius",
+              detail: null,
+              workspace: connectedWorkspace,
+              scopes: [],
+            },
+          ],
+          bindings: { [ProjectId.make("p2")]: { tracker, scope: "WEB" } },
+        },
+      });
+    const ref = { tracker, projectId: "p2", host: "youtrack", scope: "WEB", key: "WEB-7" };
+    const cloud = "acme.youtrack.cloud";
+    expect(resolve(`https://${cloud}/issue/WEB-7`, cloud)?.ref).toEqual(ref);
+    expect(resolve(`${site}/issue/WEB-7/fix-it?tab=comments`)?.ref).toEqual(ref);
+    expect(resolve(`${site}/projects/WEB/issues/WEB-7`)?.ref).toEqual(ref);
+    expect(resolve("https://tickets.test:8443/team/issue/WEB-7")).toBeNull();
+    expect(resolve("https://tickets.test/Team/issue/WEB-7")).toBeNull();
+    expect(resolve("https://other.youtrack.cloud/issue/WEB-7")).toBeNull();
+    expect(resolve(`http://${workspace}/issue/WEB-7`)).toBeNull();
+    expect(resolve(`https://user@${workspace}/issue/WEB-7`)).toBeNull();
+  });
+
   it("reads a Linear link through the project bound to its team, else any bound to Linear", () => {
     const trackers = {
       trackers: [
@@ -117,6 +156,8 @@ describe("resolveIssueLinkTarget", () => {
 
 describe("mayContainStandaloneIssueLink", () => {
   it.each([
+    ["https://acme.youtrack.cloud/issue/ENG-2", true],
+    ["[issue](https://tickets.test/youtrack/projects/ENG/issues/ENG-2)", true],
     ["[issue](https://linear.app/acme/issue/WEB-17)", true],
     ["[issue](https://github.com/acme/web/issues/7)", false],
   ])("classifies %s as %s", (text, expected) => {

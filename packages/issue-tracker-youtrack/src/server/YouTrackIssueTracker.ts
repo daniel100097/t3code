@@ -13,13 +13,12 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import {
-  IssueTrackerKind,
-  type IssueActor,
-  type IssueCapabilities,
-  type IssueEvent,
-  type IssueState,
-  type StandaloneIssueTrackerDescriptor,
+import type {
+  IssueActor,
+  IssueCapabilities,
+  IssueEvent,
+  IssueState,
+  StandaloneIssueTrackerDescriptor,
 } from "@t3tools/contracts/issue";
 import {
   IssueTrackerError,
@@ -29,7 +28,8 @@ import {
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
-const KIND = IssueTrackerKind.make("youtrack");
+import { parseYouTrackIssueUrl, YOUTRACK_HOST, YOUTRACK_KIND as KIND } from "../shared/issueUrl.ts";
+
 const REQUEST_TIMEOUT = "30 seconds";
 const COMMENTS_PAGE = 50;
 const EVENTS_PAGE = 100;
@@ -40,7 +40,7 @@ const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
   tracker: KIND,
   displayName: "YouTrack",
   // Every YouTrack server; the one this server reads is part of the saved credential.
-  host: "youtrack",
+  host: YOUTRACK_HOST,
   scopeNoun: "project",
   credential: {
     label: "Permanent token",
@@ -214,25 +214,6 @@ const toSite = (operation: string, credential: IssueTrackerCredential) => {
         ),
       );
 };
-
-/**
- * `<site>/issue/JT-1`, `<site>/issues/JT-1` or `<site>/projects/JT/issues/JT-1`, title or not. Any
- * host may be a YouTrack server, so a site has one path segment at most: git hosts' links have more.
- */
-function parseYouTrackIssueUrl(url: URL) {
-  const [, mount, scope, number] =
-    /^((?:\/[^/]+)?)(?:\/projects\/\w+)?\/issues?\/(\w+)-([1-9]\d*)(?:\/[^/]*)?$/u.exec(
-      url.pathname,
-    ) ?? [];
-  return scope === undefined
-    ? null
-    : {
-        host: DESCRIPTOR.host,
-        workspace: `${url.host}${mount}`,
-        scope,
-        key: `${scope}-${number}`,
-      };
-}
 
 const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 

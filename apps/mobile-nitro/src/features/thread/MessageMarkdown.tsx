@@ -7,6 +7,7 @@ import type {
   OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { markdownImageSizeKey } from "@t3tools/shared/markdownLinks";
+import { isStandaloneIssueLink, resolveIssueLinkTarget } from "@t3tools/client-runtime/issue-links";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
@@ -63,6 +64,7 @@ import { readEnvironmentPreviewTunnelOff } from "../../state/preview.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, serverEnvironment } from "../../state/server.ts";
+import { issueTrackerEnvironment } from "../../state/sourceControl.ts";
 import {
   environmentProjects,
   environmentThreadDetails,
@@ -405,10 +407,35 @@ function readEnvironmentAppOrigins(environmentId: EnvironmentId): ReadonlyArray<
   return connection._tag === "Some" ? [connection.value.httpBaseUrl] : [];
 }
 
-/**
- * apps/mobile's message link handling: thread links open their thread, change request links
- * their PR screen when a project here reads them, files the file viewer, other links the browser.
- */
+/** Resolve a standalone issue through the account bound on this thread's environment. */
+async function openTrackerLink(
+  navigation: Navigation,
+  environmentId: EnvironmentId,
+  preferredProjectId: string | undefined,
+  url: string,
+) {
+  const connections = await executeAtomQuery(
+    appAtomRegistry,
+    issueTrackerEnvironment.connections({ environmentId, input: {} }),
+    { label: "issue link accounts", reportFailure: false },
+  );
+  if (!navigation.isFocused()) return;
+  const issue = resolveIssueLinkTarget({
+    url,
+    projects: appAtomRegistry
+      .get(environmentProjects.projectsAtom)
+      .filter((project) => project.environmentId === environmentId),
+    preferredProjectId,
+    trackers: connections._tag === "Success" ? connections.value : undefined,
+  });
+  if (!issue) {
+    openUrl(url);
+    return;
+  }
+  const { key, ...ref } = issue.ref;
+  navigation.push("Issue", { ...ref, environmentId, issueKey: key, title: key, url });
+}
+
 function openMessageLink(
   navigation: Navigation,
   threadRef: ScopedThreadRef,
@@ -444,7 +471,11 @@ function openMessageLink(
     case "web": {
       const projectId = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))
         ?.projection.thread.projectId;
-      if (projectId == null) openUrl(target.url);
+      const { environmentId } = threadRef;
+      const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+      if (config?.environment.capabilities.issues && isStandaloneIssueLink(target.url)) {
+        void openTrackerLink(navigation, environmentId, projectId ?? undefined, target.url);
+      } else if (projectId == null) openUrl(target.url);
       else {
         openThreadPullRequest(
           navigation,

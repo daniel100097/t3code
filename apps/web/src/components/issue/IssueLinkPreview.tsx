@@ -23,10 +23,12 @@ export function IssueLinkPreview({
   link,
   originalUrl,
   target,
+  scopeName,
 }: {
   link: ReactElement<ComponentPropsWithoutRef<"a">>;
   originalUrl: string;
   target: IssueLinkPreviewTarget;
+  scopeName?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const previewActionsRef = useRef<PreviewCardPrimitive.Root.Actions | null>(null);
@@ -52,7 +54,7 @@ export function IssueLinkPreview({
       {detail === null ? null : (
         <PreviewCardPopup align="center" className="w-80 max-w-[calc(100vw-2rem)]">
           <div className="p-3">
-            <IssuePreviewCardBody detail={detail} />
+            <IssuePreviewCardBody detail={detail} scopeName={scopeName} />
           </div>
         </PreviewCardPopup>
       )}
@@ -76,7 +78,13 @@ export function IssueLinkPreviewFallback({
   );
 }
 
-function IssuePreviewCardBody({ detail }: { detail: IssueDetail }) {
+function IssuePreviewCardBody({
+  detail,
+  scopeName,
+}: {
+  detail: IssueDetail;
+  scopeName?: string | undefined;
+}) {
   const state = issueStatePresentation(detail.state);
   const createdAt = <RelativeTime timestamp={detail.createdAt} />;
   const author = detail.author;
@@ -89,7 +97,9 @@ function IssuePreviewCardBody({ detail }: { detail: IssueDetail }) {
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
-        <span className="min-w-0 truncate">{detail.scope}</span>
+        <span dir="auto" className="min-w-0 truncate">
+          {scopeName ?? detail.scope}
+        </span>
         <span className="shrink-0">{detail.displayKey}</span>
         <span aria-hidden>·</span>
         <span className="inline-flex shrink-0 items-center gap-1">

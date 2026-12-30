@@ -42,33 +42,53 @@ describe("resolveIssueLinkTarget", () => {
     const tracker = IssueTrackerKind.make("youtrack");
     const workspace = "tickets.test:8443/Team";
     const site = `https://${workspace}`;
-    const resolve = (url: string, connectedWorkspace = workspace) =>
+    const cloud = "acme.youtrack.cloud";
+    const accountId = IssueTrackerAccountId.make("second");
+    const connection = {
+      tracker,
+      displayName: "YouTrack",
+      host: "youtrack",
+      fields: { site: `https://${cloud}` },
+      scopeNoun: "project",
+      credential: { label: "Permanent token", helpUrl: null },
+      connected: true,
+      account: "julius",
+      detail: null,
+      workspace: cloud,
+      scopes: [{ key: "WEB", name: "Cloud website" }],
+    };
+    const resolve = (url: string) =>
       resolveIssueLinkTarget({
         url,
         projects,
         trackers: {
-          trackers: [
+          trackers: [connection],
+          accounts: [
             {
-              tracker,
-              displayName: "YouTrack",
-              host: "youtrack",
-              fields: { site: `https://${connectedWorkspace}` },
-              scopeNoun: "project",
-              credential: { label: "Permanent token", helpUrl: null },
-              connected: true,
-              account: "julius",
-              detail: null,
-              workspace: connectedWorkspace,
-              scopes: [],
+              ...connection,
+              accountId,
+              fields: { site },
+              workspace,
+              scopes: [{ key: "WEB", name: "Web platform" }],
             },
           ],
-          bindings: { [ProjectId.make("p2")]: { tracker, scope: "WEB" } },
+          bindings: { [ProjectId.make("p1")]: { tracker, scope: "WEB" } },
+          accountBindings: { [ProjectId.make("p2")]: { tracker, accountId, scope: "WEB" } },
         },
       });
     const ref = { tracker, projectId: "p2", host: "youtrack", scope: "WEB", key: "WEB-7" };
-    const cloud = "acme.youtrack.cloud";
-    expect(resolve(`https://${cloud}/issue/WEB-7`, cloud)?.ref).toEqual(ref);
-    expect(resolve(`${site}/issue/WEB-7/fix-it?tab=comments`)?.ref).toEqual(ref);
+    expect(resolve(`https://${cloud}/issue/WEB-7`)).toMatchObject({
+      ref: { ...ref, projectId: "p1" },
+      scopeName: "Cloud website",
+    });
+    expect(resolve(`${site}/issue/WEB-7/fix-it?tab=comments`)).toMatchObject({
+      ref,
+      scopeName: "Web platform",
+    });
+    expect(resolve(`${site}/issue/OPS-1`)).toMatchObject({
+      ref: { projectId: "p2", scope: "OPS" },
+      scopeName: undefined,
+    });
     expect(resolve(`${site}/projects/WEB/issues/WEB-7`)?.ref).toEqual(ref);
     expect(resolve("https://tickets.test:8443/team/issue/WEB-7")).toBeNull();
     expect(resolve("https://tickets.test/Team/issue/WEB-7")).toBeNull();

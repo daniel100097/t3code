@@ -2012,7 +2012,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
         );
       }
       if (issuePreviewTarget !== null) {
-        return <IssueLinkPreview link={link} originalUrl={href} target={issuePreviewTarget} />;
+        return (
+          <IssueLinkPreview
+            link={link}
+            originalUrl={href}
+            target={issuePreviewTarget}
+            scopeName={issueTarget?.scopeName}
+          />
+        );
       }
       return <SharedTooltipTrigger render={link} label={href} />;
     }

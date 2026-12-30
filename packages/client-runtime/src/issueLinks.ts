@@ -20,6 +20,12 @@ import type { EnvironmentProject } from "./state/shell.ts";
 
 type LinkProject = Pick<EnvironmentProject, "id" | "environmentId" | "repositoryIdentity">;
 
+interface IssueLinkTarget<Project> {
+  readonly project: Project;
+  readonly ref: IssueRef;
+  readonly scopeName?: string | undefined;
+}
+
 const issueBindingsByRepository = new WeakMap<
   RepositoryIdentity,
   ReturnType<typeof sourceControlClients.issueBindings>
@@ -103,11 +109,11 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   projects: ReadonlyArray<Project>,
   trackers: IssueTrackerConnectionList | undefined,
   preferredProjectId: string | undefined,
-): { readonly project: Project; readonly ref: IssueRef } | null {
+): IssueLinkTarget<Project> | null {
   const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url);
   if (parsed === null || trackers === undefined) return null;
   const { tracker, link } = parsed;
-  const accounts = new Set(
+  const accounts = new Map(
     [...trackers.trackers, ...(trackers.accounts ?? [])]
       .filter((connection) => {
         if (connection.tracker !== tracker || connection.account === null) return false;
@@ -119,13 +125,13 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
         const protocol = /^http:\/\//iu.test(site) ? "http:" : "https:";
         return connection.workspace === link.workspace && parsed.protocol === protocol;
       })
-      .map((connection) => connection.accountId ?? null),
+      .map((connection) => [connection.accountId, connection] as const),
   );
   if (accounts.size === 0) return null;
   const bindings = { ...trackers.bindings, ...trackers.accountBindings };
   const onTracker = projects.flatMap((project) => {
     const binding = bindings[project.id];
-    return binding?.tracker === tracker && accounts.has(binding.accountId ?? null)
+    return binding?.tracker === tracker && accounts.has(binding.accountId)
       ? [{ project, binding }]
       : [];
   });
@@ -137,8 +143,14 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   const own = preferFirst(onTracker.filter((candidate) => boundScope(candidate) !== undefined));
   const lender = own ?? preferFirst(onTracker);
   if (lender === undefined) return null;
+  const account = accounts.get(lender.binding.accountId);
+  const scopeName =
+    tracker === YOUTRACK_KIND
+      ? account?.scopes.find((item) => item.key.toLowerCase() === scope)?.name
+      : undefined;
   return {
     project: lender.project,
+    scopeName,
     ref: {
       projectId: lender.project.id,
       tracker: lender.binding.tracker,
@@ -162,7 +174,7 @@ export function resolveIssueLinkTarget<Project extends LinkProject>(input: {
   readonly preferredProjectId?: string | undefined;
   /** The environment's standalone trackers and bindings; without them only git-host links resolve. */
   readonly trackers?: IssueTrackerConnectionList | undefined;
-}): { readonly project: Project; readonly ref: IssueRef } | null {
+}): IssueLinkTarget<Project> | null {
   // A link names its server's port; a binding does only when its remote or web URL did.
   const authority = linkAuthority(input.url);
   const parsed = parseIssueLink(input.url, authority, input.projects);

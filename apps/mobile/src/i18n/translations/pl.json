@@ -4350,6 +4350,8 @@
     ]
   ],
   "12ebc88b678d7a97": "Zgłoszeń nie można jeszcze przeglądać dla tego hosta.",
+  "c4430a3153e7d484": "Odłączenie od T3 Code nie wyloguje Cię z CLI.",
+  "5b95534dba65cb98": "Użyj profilu CLI na tym serwerze lub wprowadź dane logowania ręcznie.",
   "bee6095ec0820dd2": "Nie połączono. Dodaj swój osobisty klucz API, aby wyświetlić jego zgłoszenia.",
   "6c9e9697e0097edd": "Nie połączono. Dodaj swój token API, aby wyświetlić jego zgłoszenia.",
   "896097d1960b4dee": "Nie połączono. Dodaj swój stały token, aby wyświetlić jego zgłoszenia.",

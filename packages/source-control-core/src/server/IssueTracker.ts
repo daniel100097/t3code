@@ -21,6 +21,7 @@ import {
   type IssueReactionContent,
   type IssueSummary,
   type IssueTemplateList,
+  IssueTrackerCliProfile,
   type IssueTrackerKind,
   type IssueTrackerScope,
   type IssueViewerPermissions,
@@ -227,6 +228,23 @@ export interface IssueTrackerCredential {
   readonly fields: Readonly<Record<string, string>>;
 }
 
+/** Only the profile identity is persisted. A fresh CLI sign-in can invalidate the reference. */
+export const IssueTrackerCliReference = Schema.Struct({
+  cliProfile: IssueTrackerCliProfile,
+  sessionId: Schema.optional(Schema.String),
+});
+export type IssueTrackerCliReference = typeof IssueTrackerCliReference.Type;
+
+export interface IssueTrackerCli {
+  readonly discover: Effect.Effect<ReadonlyArray<IssueTrackerCliProfile>>;
+  readonly select: (
+    profile: IssueTrackerCliProfile,
+  ) => Effect.Effect<IssueTrackerCliReference, IssueTrackerError>;
+  readonly resolve: (
+    reference: IssueTrackerCliReference,
+  ) => Effect.Effect<IssueTrackerCredential, IssueTrackerError>;
+}
+
 /**
  * A tracker reached with its own credential rather than a checkout's: Linear, Jira. The server
  * stores one credential per kind and offers the connect flow from `standalone`; a project reads
@@ -235,6 +253,7 @@ export interface IssueTrackerCredential {
  */
 export interface StandaloneIssueTrackerApi extends IssueTrackerApi {
   readonly standalone: StandaloneIssueTrackerDescriptor;
+  readonly cli?: IssueTrackerCli;
   /** Retains the workspace identity so canonical URLs can disambiguate repeated scope keys. */
   readonly parseIssueUrl: (url: URL) => (IssueLink & { readonly workspace: string }) | null;
   /**

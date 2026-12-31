@@ -6,6 +6,8 @@ import {
   issueTrackerBindingFor,
   issueTrackerBindings,
   issueTrackerConnectFailure,
+  issueTrackerConnectInput,
+  issueTrackerCliOptions,
   issueTrackerScopeOptions,
   issueTrackerSummary,
 } from "@t3tools/client-runtime/state/issue-trackers";
@@ -14,7 +16,12 @@ import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState, type ElementType } from "react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { IssueTrackerConnection, IssueTrackerConnectionList } from "@t3tools/contracts/issue";
+import type {
+  IssueTrackerCliProfile,
+  IssueTrackerConnectInput,
+  IssueTrackerConnection,
+  IssueTrackerConnectionList,
+} from "@t3tools/contracts/issue";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { issueTrackerEnvironment } from "../../state/issueTrackers";
@@ -140,9 +147,13 @@ function TrackerRow({
   const fields = tracker.credential.fields ?? [];
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>(tracker.fields ?? {});
 
-  const submit = async (token: string | null, values = drafts, addAccount = false) => {
+  const submit = async (
+    token: IssueTrackerConnectInput["token"],
+    values = drafts,
+    addAccount = false,
+  ) => {
     const missing = fields.find((field) => !values[field.key]?.trim());
-    if (token !== null && missing !== undefined) {
+    if (typeof token === "string" && missing !== undefined) {
       setFailure({
         adding: addAccount,
         text: gt`Enter the ${{ field: missing.label.toLowerCase() }} first.`,
@@ -153,18 +164,7 @@ function TrackerRow({
     setFailure(null);
     const result = await connect({
       environmentId,
-      input: {
-        tracker: tracker.tracker,
-        token,
-        ...(addAccount ? { addAccount } : { accountId: tracker.accountId }),
-        ...(token === null || fields.length === 0
-          ? {}
-          : {
-              fields: Object.fromEntries(
-                fields.map((field) => [field.key, values[field.key]!.trim()]),
-              ),
-            }),
-      },
+      input: issueTrackerConnectInput(tracker, token, values, addAccount),
     });
     setBusy(false);
     if (result._tag === "Success") return true;
@@ -178,6 +178,7 @@ function TrackerRow({
 
   const inputId = `issue-tracker-${tracker.tracker}-${tracker.accountId ?? ""}-${environmentId}`;
   const usable = tracker.connected && tracker.account !== null;
+  const cliProfile = tracker.cliProfile;
   const summary = issueTrackerSummary(tracker, bindings, messages);
 
   return (
@@ -227,6 +228,11 @@ function TrackerRow({
           {/* Locked while saving, so an edit made mid-request is not overwritten by the saved value. */}
           <fieldset disabled={!canEdit || busy} className="contents">
             <div className="px-3 pb-4 pt-1 sm:px-4">
+              <CliProfiles
+                tracker={tracker}
+                onSelect={(profile) => void submit(profile)}
+                onDisconnect={() => void submit(null)}
+              />
               <CredentialFieldRows
                 tracker={tracker}
                 inputId={inputId}
@@ -268,13 +274,13 @@ function TrackerRow({
                       id={inputId}
                       size="sm"
                       className="min-w-0 flex-1"
-                      configured={tracker.connected}
+                      configured={tracker.connected && !cliProfile}
                       value=""
                       onCommit={(next) => {
                         if (next.trim()) void submit(next.trim());
                       }}
                     />
-                    {tracker.connected ? (
+                    {tracker.connected && !cliProfile ? (
                       <Button
                         type="button"
                         size="icon-sm"
@@ -452,6 +458,50 @@ function CredentialFieldRows({
   ));
 }
 
+function CliProfiles({
+  tracker,
+  onSelect,
+  onDisconnect,
+}: {
+  readonly tracker: IssueTrackerConnection;
+  readonly onSelect: (profile: IssueTrackerCliProfile) => void;
+  readonly onDisconnect?: () => void;
+}) {
+  const messages = useMessages();
+  const options = issueTrackerCliOptions(tracker, messages, onDisconnect === undefined);
+  return options.map(({ profile, label, notice, canConnect, canDisconnect }) => (
+    <SettingsRow
+      key={profile.alias}
+      title={label}
+      description={
+        <>
+          {profile.site}
+          {notice ? (
+            <>
+              <br />
+              {notice}
+            </>
+          ) : null}
+        </>
+      }
+      control={
+        <div className="flex items-center gap-2">
+          {canConnect ? (
+            <Button size="xs" variant="outline" onClick={() => onSelect(profile)}>
+              <T>Connect</T>
+            </Button>
+          ) : null}
+          {canDisconnect ? (
+            <Button size="xs" variant="ghost-destructive" onClick={onDisconnect}>
+              <T>Disconnect</T>
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
+  ));
+}
+
 function AddAccountRow({
   tracker,
   failure,
@@ -459,12 +509,21 @@ function AddAccountRow({
 }: {
   readonly tracker: IssueTrackerConnection;
   readonly failure: string | null;
-  readonly onAdd: (token: string, values: Readonly<Record<string, string>>) => Promise<boolean>;
+  readonly onAdd: (
+    token: IssueTrackerConnectInput["token"],
+    values: Readonly<Record<string, string>>,
+  ) => Promise<boolean>;
 }) {
   const gt = useGT();
   const [adding, setAdding] = useState(false);
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const inputId = `issue-tracker-${tracker.tracker}-add-account`;
+  const add = async (token: string | IssueTrackerCliProfile) => {
+    if (await onAdd(token, values)) {
+      setAdding(false);
+      setValues({});
+    }
+  };
   if (!adding) {
     return (
       <SettingsRow
@@ -481,6 +540,7 @@ function AddAccountRow({
   }
   return (
     <>
+      <CliProfiles tracker={tracker} onSelect={(profile) => void add(profile)} />
       <CredentialFieldRows
         tracker={tracker}
         inputId={inputId}
@@ -507,11 +567,7 @@ function AddAccountRow({
             value=""
             onCommit={(next) => {
               if (!next.trim()) return;
-              void onAdd(next.trim(), values).then((added) => {
-                if (!added) return;
-                setAdding(false);
-                setValues({});
-              });
+              void add(next.trim());
             }}
           />
         }

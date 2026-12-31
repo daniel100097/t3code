@@ -4,12 +4,18 @@ import {
   issueTrackerBindingFor,
   issueTrackerBindings,
   issueTrackerConnectFailure,
+  issueTrackerConnectInput,
+  issueTrackerCliOptions,
   issueTrackerScopeOptions,
   issueTrackerSummary,
 } from "@t3tools/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { IssueTrackerConnection, IssueTrackerConnectionList } from "@t3tools/contracts/issue";
+import type {
+  IssueTrackerConnectInput,
+  IssueTrackerConnection,
+  IssueTrackerConnectionList,
+} from "@t3tools/contracts/issue";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
@@ -157,6 +163,7 @@ export function IssueTrackerCredentialForm(props: {
 }) {
   const gt = useGT();
   const { environmentId, tracker } = props;
+  const messages = useMessages();
   const connect = useAtomCommand(issueTrackerEnvironment.connect, { reportFailure: false });
   const [draft, setDraft] = useState("");
   const fields = tracker.credential.fields ?? [];
@@ -166,24 +173,13 @@ export function IssueTrackerCredentialForm(props: {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const complete = fields.every((field) => drafts[field.key]?.trim());
-  const submit = async (token: string | null) => {
-    if (token !== null && !complete) return;
+  const submit = async (token: IssueTrackerConnectInput["token"]) => {
+    if (typeof token === "string" && !complete) return;
     setBusy(true);
     setFailure(null);
     const result = await connect({
       environmentId,
-      input: {
-        tracker: tracker.tracker,
-        token,
-        ...(props.addAccount ? { addAccount: true } : { accountId: tracker.accountId }),
-        ...(token === null || fields.length === 0
-          ? {}
-          : {
-              fields: Object.fromEntries(
-                fields.map((field) => [field.key, drafts[field.key]!.trim()]),
-              ),
-            }),
-      },
+      input: issueTrackerConnectInput(tracker, token, drafts, props.addAccount),
     });
     setBusy(false);
     if (!AsyncResult.isFailure(result)) {
@@ -197,8 +193,37 @@ export function IssueTrackerCredentialForm(props: {
   const helpUrl = tracker.credential.helpUrl;
   const locked = props.disabled || busy;
   const replacing = tracker.connected && !props.addAccount;
+  const cliProfile = replacing ? tracker.cliProfile : undefined;
   return (
     <View className="gap-3 p-4">
+      {issueTrackerCliOptions(tracker, messages, props.addAccount).map(
+        ({ profile, label, notice, canConnect, canDisconnect }) => (
+          <View key={profile.alias} className="gap-2">
+            <Text selectable>{label}</Text>
+            <Text selectable className="text-xs">
+              {profile.site}
+            </Text>
+            {notice ? <Text className="text-xs">{notice}</Text> : null}
+            {canConnect ? (
+              <Button
+                label={gt({ context: "verb, connects an issue tracker" })`Connect`}
+                tone="secondary"
+                disabled={locked}
+                onPress={() => void submit(profile)}
+              />
+            ) : null}
+            {canDisconnect ? (
+              <Button
+                label={gt`Disconnect`}
+                tone="secondary"
+                size="compact"
+                disabled={locked}
+                onPress={() => void submit(null)}
+              />
+            ) : null}
+          </View>
+        ),
+      )}
       {fields.map((field) => (
         <ConnectionFormField
           key={field.key}
@@ -214,7 +239,9 @@ export function IssueTrackerCredentialForm(props: {
       <SecretTextInput
         accessibilityLabel={tracker.credential.label}
         placeholder={
-          replacing ? gt`Saved. Enter a new value to replace it` : tracker.credential.label
+          replacing && !cliProfile
+            ? gt`Saved. Enter a new value to replace it`
+            : tracker.credential.label
         }
         value={draft}
         onChangeText={setDraft}
@@ -237,7 +264,7 @@ export function IssueTrackerCredentialForm(props: {
             onPress={() => void tryOpenExternalUrl(helpUrl)}
           />
         ) : null}
-        {replacing ? (
+        {replacing && !cliProfile ? (
           <Button
             label={gt`Disconnect`}
             tone="secondary"

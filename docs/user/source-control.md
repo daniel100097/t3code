@@ -113,7 +113,12 @@ Open **Issues** from the sidebar utility row or **Open issues** in the command p
 
 - **Linear**: Connect an API key in **Settings → Source control & issues** and bind one or more teams per project (supports multiple Linear accounts). Agents file new issues in the first bound team unless another is named. An issue linked by its full URL needs no binding: any thread, No project threads included, can open and change an issue from a connected workspace, as far as your Linear account allows.
 - **Jira Cloud**: Connect your site (`yourteam.atlassian.net`), account email, and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens) in **Settings → Source control & issues**, then bind Jira projects (supports multiple Jira sites and accounts). Issues move along their workflow's transitions; reactions and linked pull requests are not available, and new issues are filed as a Task. On a Jira Service Management issue, a comment is an **Internal note** the customer never sees unless you switch it to **Reply to customer** before sending.
-- **YouTrack**: Connect your YouTrack Cloud or Server address and a [permanent token](https://www.jetbrains.com/help/youtrack/cloud/manage-permanent-token.html) in **Settings → Source control & issues**, then bind YouTrack projects (supports multiple sites and accounts). Labels are your YouTrack tags, and only existing tags can be used; reactions and linked pull requests are not available. On a Helpdesk ticket, a comment is an **Internal note** for the project's team unless you switch it to **Reply to customer** before sending.
+- **YouTrack** — In **Settings → Source control & issues**, expand **YouTrack** and choose **Connect** beside a CLI profile, or enter your Cloud or Server address and a [permanent token](https://www.jetbrains.com/help/youtrack/cloud/manage-permanent-token.html). Bind the projects you want to use. You can connect multiple sites and accounts.
+
+  T3 Code looks for HTTPS profiles on the server for the selected environment. For a remote environment, sign in to the YouTrack CLI on that server. T3 Code uses the server's OS keyring and saves only a reference to the profile. If an OAuth session expires, check the profile in the CLI and reconnect. Disconnecting in T3 Code leaves the CLI signed in.
+
+  Labels are existing YouTrack tags. Reactions and linked pull requests are unavailable. On a Helpdesk ticket, a comment is an **Internal note** for the project's team unless you switch it to **Reply to customer** before sending.
+
 - **Link to threads**: Click **Link to this thread** on an issue beside a thread (or let agents call `link_issue`) to track it in **Linked items**.
 - Remote issue writes require the `source-control:write` scope.
 

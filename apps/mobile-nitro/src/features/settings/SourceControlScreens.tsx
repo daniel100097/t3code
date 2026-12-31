@@ -7,6 +7,8 @@ import {
   issueTrackerBindingFor,
   issueTrackerBindings,
   issueTrackerConnectFailure,
+  issueTrackerConnectInput,
+  issueTrackerCliOptions,
   issueTrackerScopeOptions,
   issueTrackerSummary,
 } from "@t3tools/client-runtime/state/issue-trackers";
@@ -24,7 +26,11 @@ import {
 } from "@t3tools/client-runtime/source-control-clients";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { IssueTrackerConnection, IssueTrackerConnectionList } from "@t3tools/contracts/issue";
+import type {
+  IssueTrackerConnectInput,
+  IssueTrackerConnection,
+  IssueTrackerConnectionList,
+} from "@t3tools/contracts/issue";
 import type { SourceControlSignInPrompt } from "@t3tools/contracts/sourceControl";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -906,8 +912,8 @@ function IssueTrackerCredentialForm(props: {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const complete = fields.every((field) => drafts[field.key]?.trim());
-  const submit = async (token: string | null) => {
-    if (token !== null && !complete) return;
+  const submit = async (token: IssueTrackerConnectInput["token"]) => {
+    if (typeof token === "string" && !complete) return;
     setBusy(true);
     setFailure(null);
     const result = await runAtomCommand(
@@ -915,18 +921,7 @@ function IssueTrackerCredentialForm(props: {
       issueTrackerEnvironment.connect,
       {
         environmentId,
-        input: {
-          tracker: tracker.tracker,
-          token,
-          ...(props.addAccount ? { addAccount: true } : { accountId: tracker.accountId }),
-          ...(token === null || fields.length === 0
-            ? {}
-            : {
-                fields: Object.fromEntries(
-                  fields.map((field) => [field.key, drafts[field.key]!.trim()]),
-                ),
-              }),
-        },
+        input: issueTrackerConnectInput(tracker, token, drafts, props.addAccount),
       },
       { reportFailure: false },
     );
@@ -944,8 +939,33 @@ function IssueTrackerCredentialForm(props: {
   const helpUrl = tracker.credential.helpUrl;
   const locked = props.disabled || busy;
   const replacing = tracker.connected && !props.addAccount;
+  const cliProfile = replacing ? tracker.cliProfile : undefined;
   return (
     <>
+      {issueTrackerCliOptions(tracker, m, props.addAccount).map(
+        ({ profile, label, notice, canConnect, canDisconnect }) => (
+          <GroupedSection key={profile.alias} title={label} footer={notice ?? profile.site}>
+            {notice ? <Note>{profile.site}</Note> : null}
+            {canConnect ? (
+              <ActionLine
+                icon="link"
+                title={m(msg({ context: "verb, connects an issue tracker" })`Connect`)}
+                disabled={locked}
+                onPress={() => void submit(profile)}
+              />
+            ) : null}
+            {canDisconnect ? (
+              <ActionLine
+                icon="xmark.circle"
+                title={m(msg("Disconnect"))}
+                destructive
+                disabled={locked}
+                onPress={() => void submit(null)}
+              />
+            ) : null}
+          </GroupedSection>
+        ),
+      )}
       <GroupedSection title={props.title} {...(props.footer ? { footer: props.footer } : {})}>
         {fields.map((field) => (
           <LabeledField
@@ -966,7 +986,9 @@ function IssueTrackerCredentialForm(props: {
                 ? m(msg({ context: "verb, replaces a saved credential" })`Replace`)
                 : m(msg({ context: "verb, connects an issue tracker" })`Connect`)
           }
-          {...(replacing ? { subtitle: m(msg("Saved. Enter a new value to replace it")) } : {})}
+          {...(replacing && !cliProfile
+            ? { subtitle: m(msg("Saved. Enter a new value to replace it")) }
+            : {})}
           promptTitle={tracker.credential.label}
           placeholder={tracker.credential.label}
           confirmText={
@@ -984,7 +1006,7 @@ function IssueTrackerCredentialForm(props: {
             onPress={() => openUrl(helpUrl)}
           />
         ) : null}
-        {replacing ? (
+        {replacing && !cliProfile ? (
           <ActionLine
             icon="xmark.circle"
             title={m(msg("Disconnect"))}

@@ -4071,6 +4071,8 @@
     ]
   ],
   "12ebc88b678d7a97": "Les tickets de cet hôte ne peuvent pas encore être consultés.",
+  "c4430a3153e7d484": "La déconnexion de T3 Code laisse la session de la CLI ouverte.",
+  "5b95534dba65cb98": "Utilisez un profil de la CLI sur ce serveur ou saisissez vos identifiants manuellement.",
   "bee6095ec0820dd2": "Non connecté. Ajoutez votre clé d’API personnelle pour lister ses tickets.",
   "6c9e9697e0097edd": "Non connecté. Ajoutez votre jeton d’API pour lister ses tickets.",
   "896097d1960b4dee": "Non connecté. Ajoutez votre jeton permanent pour lister ses tickets.",

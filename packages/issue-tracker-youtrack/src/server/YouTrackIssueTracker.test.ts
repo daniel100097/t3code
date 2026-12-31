@@ -1,11 +1,16 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type { StandaloneIssueTrackerApi } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
+import * as YouTrackCli from "./YouTrackCli.ts";
 import * as YouTrackIssueTracker from "./YouTrackIssueTracker.ts";
 
 interface Seen {
@@ -55,7 +60,7 @@ function fakeYouTrack(answers: Record<string, (seen: Seen) => unknown>) {
         api as StandaloneIssueTrackerApi &
           Required<Pick<StandaloneIssueTrackerApi, "comment" | "update" | "setState">>,
     ),
-    Effect.provide(Layer.merge(http, host)),
+    Effect.provide(Layer.mergeAll(http, host, NodeServices.layer)),
   );
   return { tracker, requests };
 }
@@ -102,6 +107,63 @@ const ISSUE = {
 };
 
 describe("YouTrackIssueTracker", () => {
+  it.effect("follows CLI OAuth refreshes only within the original session and site", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const profile = { alias: "team", site: "https://example.test" };
+      const config = path.join(root, "youtrack", "config.json");
+      yield* fs.makeDirectory(path.dirname(config));
+      const save = (oauthVersion: string, sessionId = "original") =>
+        fs.writeFileString(
+          config,
+          JSON.stringify({
+            instances: {
+              team: { url: profile.site, authMethod: "oauth", sessionId, oauthVersion },
+            },
+          }),
+        );
+      yield* save("first");
+      const session = {
+        sessionId: "original",
+        url: profile.site,
+        expiresAt: 4_000_000_000,
+        accessToken: "fixture-access",
+        refreshToken: "fixture-refresh",
+      };
+      let version = "first";
+      const cli = yield* YouTrackCli.make.pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(HostProcess.Environment, { XDG_CONFIG_HOME: root }),
+        Effect.provideService(YouTrackCli.WindowsRead, (target) => {
+          if (target !== "youtrack-cli-oauth:team/" + version) throw new Error("Unexpected key");
+          return JSON.stringify(session);
+        }),
+      );
+      expect(yield* cli.discover).toEqual([profile]);
+      const resolve = cli.resolve(yield* cli.select(profile));
+      expect((yield* resolve).token === session.accessToken).toBe(true);
+      version = "second";
+      yield* save(version);
+      session.accessToken = "fixture-refreshed";
+      expect((yield* resolve).token === session.accessToken).toBe(true);
+      session.url = "https://elsewhere.test";
+      yield* Effect.flip(resolve);
+      session.url = profile.site;
+      session.expiresAt = 0;
+      yield* Effect.flip(resolve);
+      session.expiresAt = 4_000_000_000;
+      session.sessionId = "new";
+      yield* Effect.flip(resolve);
+      yield* save(version, "new");
+      yield* Effect.flip(resolve);
+      yield* fs.remove(config);
+      expect(yield* cli.discover).toEqual([]);
+      yield* Effect.flip(resolve);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("keeps every filter and search inside the bound project", () =>
     Effect.gen(function* () {
       const queries: Array<string | null> = [];

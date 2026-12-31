@@ -5,6 +5,7 @@ import {
   issueTrackerBindingScopes,
   type IssueTrackerBindProjectInput,
   type IssueTrackerConnection,
+  type IssueTrackerConnectInput,
   type IssueTrackerConnectionList,
   type IssueTrackerProjectBinding,
 } from "@t3tools/contracts/issue";
@@ -107,6 +108,46 @@ function issueTrackerBindingIsFor(
   return binding.tracker === tracker.tracker && binding.accountId === tracker.accountId;
 }
 
+export function issueTrackerCliOptions(
+  tracker: IssueTrackerConnection,
+  resolve: M,
+  addAccount = false,
+) {
+  const replacing = tracker.connected && !addAccount;
+  const profiles = replacing
+    ? tracker.cliProfile
+      ? [tracker.cliProfile]
+      : []
+    : (tracker.cliProfiles ?? []);
+  return profiles.map((profile) => ({
+    profile,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Product name and user-defined alias.
+    label: `${tracker.displayName} CLI · ${profile.alias}`,
+    notice: replacing ? resolve(msg("Disconnecting from T3 Code leaves the CLI signed in.")) : null,
+    canConnect: !replacing || tracker.account === null,
+    canDisconnect: replacing,
+  }));
+}
+
+export function issueTrackerConnectInput(
+  tracker: IssueTrackerConnection,
+  token: IssueTrackerConnectInput["token"],
+  drafts: Readonly<Record<string, string>>,
+  addAccount = false,
+): IssueTrackerConnectInput {
+  const fields = tracker.credential.fields ?? [];
+  return {
+    tracker: tracker.tracker,
+    token,
+    ...(addAccount ? { addAccount } : { accountId: tracker.accountId }),
+    ...(typeof token !== "string" || fields.length === 0
+      ? {}
+      : {
+          fields: Object.fromEntries(fields.map((field) => [field.key, drafts[field.key]!.trim()])),
+        }),
+  };
+}
+
 /**
  * The line under a tracker's name. A connected tracker lists nothing until a project is linked
  * to one of its scopes, so the line says how many are, and what to do when none is.
@@ -117,6 +158,9 @@ export function issueTrackerSummary(
   resolve: M = mSource,
 ): string {
   if (!tracker.connected) {
+    if (tracker.cliProfiles?.length) {
+      return resolve(msg("Use a CLI profile on this server or enter credentials manually."));
+    }
     // Mid-sentence case, keeping an acronym: "personal API key", "API token".
     const credential = tracker.credential.label
       .split(" ")

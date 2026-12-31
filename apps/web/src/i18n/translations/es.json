@@ -994,6 +994,8 @@
     ]
   ],
   "12ebc88b678d7a97": "Todavía no se pueden explorar las issues de este host.",
+  "c4430a3153e7d484": "Al desconectarte de T3 Code, la sesión de la CLI seguirá abierta.",
+  "5b95534dba65cb98": "Usa un perfil de la CLI en este servidor o introduce las credenciales manualmente.",
   "bee6095ec0820dd2": "Sin conexión. Añade tu clave de API personal para listar sus issues.",
   "6c9e9697e0097edd": "Sin conexión. Añade tu token de API para listar sus issues.",
   "896097d1960b4dee": "Sin conexión. Añade tu token permanente para listar sus issues.",
@@ -8924,6 +8926,7 @@
   "27bc969b35a90c51": ["Conecta un segundo espacio de trabajo o usuario de ", ["tracker"], "."],
   "88800e359e197493": ["Para la nueva cuenta de ", ["tracker"], "."],
   "a2d95d39d3398bda": "Credencial rechazada",
+  "d356add77d113720": "Desconectar",
   "9eae463720500113": "Guardado en el servidor.",
   "b6e27ab2537ef874": "Crear uno",
   "6d8e4ebc889bace9": "Añadir cuenta",

@@ -975,6 +975,8 @@
     ]
   ],
   "12ebc88b678d7a97": "Issues cannot be browsed for this host yet.",
+  "c4430a3153e7d484": "Disconnecting from T3 Code leaves the CLI signed in.",
+  "5b95534dba65cb98": "Use a CLI profile on this server or enter credentials manually.",
   "bee6095ec0820dd2": "Not connected. Add your personal API key to list its issues.",
   "6c9e9697e0097edd": "Not connected. Add your API token to list its issues.",
   "896097d1960b4dee": "Not connected. Add your permanent token to list its issues.",
@@ -8393,6 +8395,7 @@
   "27bc969b35a90c51": ["Connect a second ", ["tracker"], " workspace or user."],
   "88800e359e197493": ["For the new ", ["tracker"], " account."],
   "a2d95d39d3398bda": "Credential rejected",
+  "d356add77d113720": "Disconnect",
   "9eae463720500113": "Stored on the server.",
   "b6e27ab2537ef874": "Create one",
   "6d8e4ebc889bace9": "Add account",

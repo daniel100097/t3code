@@ -3714,7 +3714,10 @@ const layerWsRpc = (
           [WS_METHODS.issuesUpdate]: (input) => issues.update(input),
           [WS_METHODS.issuesSetState]: (input) => issues.setState(input),
           [WS_METHODS.issuesReact]: (input) => issues.react(input),
-          [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
+          [WS_METHODS.issueTrackersList]: () =>
+            currentSession.scopes.includes(AuthSettingsWriteScope)
+              ? issueTrackers.listForSettings
+              : issueTrackers.list,
           [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
           [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>

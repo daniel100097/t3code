@@ -23,7 +23,7 @@ import {
 } from "@t3tools/contracts/issue";
 import {
   isStandaloneIssueTracker,
-  type IssueTrackerCredential,
+  type IssueTrackerError,
   type StandaloneIssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
 
@@ -34,6 +34,8 @@ import {
   decodeIssueTrackerCredential,
   encodeIssueTrackerCredential,
   issueTrackerSecretName,
+  resolveCredential,
+  type SavedCredential,
 } from "./IssueTrackerHostLive.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
@@ -44,6 +46,10 @@ export class IssueTrackerConnections extends Context.Service<
   {
     /** Every standalone tracker account, each probed against its stored credential, and the bindings. */
     readonly list: Effect.Effect<IssueTrackerConnectionList, IssueTrackerConnectionError>;
+    readonly listForSettings: Effect.Effect<
+      IssueTrackerConnectionList,
+      IssueTrackerConnectionError
+    >;
     /**
      * Vets the credential with the tracker and stores it only when the tracker accepts it. A null
      * token removes the stored one and unbinds every project that pointed at the account.
@@ -123,13 +129,21 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const publicFields = (credential: SavedCredential) =>
+    "cliProfile" in credential
+      ? { cliProfile: credential.cliProfile }
+      : { fields: credential.fields };
+
+  const probe = (api: StandaloneIssueTrackerApi, credential: SavedCredential) =>
+    resolveCredential(api.kind, credential, api.cli).pipe(Effect.flatMap(api.probeCredential));
+
   /** The tracker's view of a stored credential; a refusal is status, not a failure. */
   const status = (
     api: StandaloneIssueTrackerApi,
     accountId: IssueTrackerAccountId | null,
-    credential: IssueTrackerCredential,
+    credential: SavedCredential,
   ) =>
-    api.probeCredential(credential).pipe(
+    probe(api, credential).pipe(
       Effect.map((probe): IssueTrackerConnection => ({
         ...api.standalone,
         ...accountFields(accountId),
@@ -138,7 +152,7 @@ const make = Effect.gen(function* () {
         detail: null,
         ...(probe.workspace === undefined ? {} : { workspace: probe.workspace }),
         scopes: probe.scopes,
-        fields: credential.fields,
+        ...publicFields(credential),
       })),
       Effect.catch((error) =>
         Effect.succeed<IssueTrackerConnection>({
@@ -148,7 +162,7 @@ const make = Effect.gen(function* () {
           account: null,
           detail: IssueService.trackerDetail(error),
           scopes: [],
-          fields: credential.fields,
+          ...publicFields(credential),
         }),
       ),
     );
@@ -203,6 +217,26 @@ const make = Effect.gen(function* () {
       };
     }),
   );
+
+  const listForSettings = Effect.gen(function* () {
+    const result = yield* list;
+    const standalone = yield* registry.standalone;
+    const trackers = yield* Effect.forEach(result.trackers, (tracker) =>
+      Effect.gen(function* () {
+        const cli = standalone.find((api) => api.kind === tracker.tracker)?.cli;
+        if (!cli) return tracker;
+        const connected = [
+          tracker,
+          ...(result.accounts ?? []).filter((account) => account.tracker === tracker.tracker),
+        ];
+        const cliProfiles = (yield* cli.discover).filter(
+          (profile) => !connected.some((account) => account.cliProfile?.alias === profile.alias),
+        );
+        return cliProfiles.length === 0 ? tracker : { ...tracker, cliProfiles };
+      }),
+    );
+    return { ...result, trackers };
+  });
 
   const isUnreadableSecretError = (error: ServerSecretStore.SecretStoreError): boolean =>
     error._tag === "SecretStoreReadError" &&
@@ -288,7 +322,7 @@ const make = Effect.gen(function* () {
   const heldElsewhere = Effect.fn("IssueTrackerConnections.heldElsewhere")(function* (
     api: StandaloneIssueTrackerApi,
     accountId: IssueTrackerAccountId | null,
-    credential: IssueTrackerCredential,
+    credential: SavedCredential,
   ) {
     const wanted = decoder.decode(encodeIssueTrackerCredential(credential));
     const saved = yield* bindings.listAccounts.pipe(
@@ -329,35 +363,43 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-    const wanted = api.standalone.credential.fields ?? [];
-    const missing = wanted.find((field) => input.fields?.[field.key] === undefined);
-    if (missing !== undefined) {
-      return yield* new IssueTrackerConnectionError({
+    const probeFailed = (error: IssueTrackerError) =>
+      new IssueTrackerConnectionError({
         tracker: input.tracker,
-        reason: "rejected",
-        detail: `${api.standalone.displayName} needs its ${missing.label.toLowerCase()} too.`,
+        reason: error.reason === "unauthenticated" ? "rejected" : "failed",
+        detail: IssueService.trackerDetail(error),
       });
-    }
-    const credential: IssueTrackerCredential = {
-      token,
-      fields: Object.fromEntries(wanted.map((field) => [field.key, input.fields![field.key]!])),
-    };
     const disconnectEpoch =
       input.accountId === undefined && !addAccount
         ? (primaryDisconnectEpochs.get(api.kind) ?? 0)
         : undefined;
+    let credential: SavedCredential;
+    if (typeof token !== "string") {
+      if (!api.cli || input.fields !== undefined) {
+        return yield* new IssueTrackerConnectionError({
+          tracker: input.tracker,
+          reason: "rejected",
+          detail: "Choose a CLI profile offered by this tracker without entering other fields.",
+        });
+      }
+      credential = yield* api.cli.select(token).pipe(Effect.mapError(probeFailed));
+    } else {
+      const wanted = api.standalone.credential.fields ?? [];
+      const missing = wanted.find((field) => input.fields?.[field.key] === undefined);
+      if (missing !== undefined) {
+        return yield* new IssueTrackerConnectionError({
+          tracker: input.tracker,
+          reason: "rejected",
+          detail: `${api.standalone.displayName} needs its ${missing.label.toLowerCase()} too.`,
+        });
+      }
+      credential = {
+        token,
+        fields: Object.fromEntries(wanted.map((field) => [field.key, input.fields![field.key]!])),
+      };
+    }
     // The tracker is asked before the lock, so a slow probe never holds up other settings.
-    const probed = yield* api.probeCredential(credential).pipe(
-      Effect.mapError(
-        (error) =>
-          new IssueTrackerConnectionError({
-            tracker: input.tracker,
-            reason: error.reason === "unauthenticated" ? "rejected" : "failed",
-            detail: IssueService.trackerDetail(error),
-            cause: error,
-          }),
-      ),
-    );
+    const probed = yield* probe(api, credential).pipe(Effect.mapError(probeFailed));
     const accountId = yield* accountLock.withPermits(1)(
       Effect.gen(function* () {
         const accountId = addAccount
@@ -412,7 +454,7 @@ const make = Effect.gen(function* () {
       detail: null,
       ...(probed.workspace === undefined ? {} : { workspace: probed.workspace }),
       scopes: probed.scopes,
-      fields: credential.fields,
+      ...publicFields(credential),
     };
   });
 
@@ -442,7 +484,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(secretFailure(tracker, "The project binding could not be saved.")));
   }, accountLock.withPermits(1));
 
-  return IssueTrackerConnections.of({ list, connect, bindProject });
+  return IssueTrackerConnections.of({ list, listForSettings, connect, bindProject });
 });
 
 export const layer = Layer.effect(IssueTrackerConnections, make);

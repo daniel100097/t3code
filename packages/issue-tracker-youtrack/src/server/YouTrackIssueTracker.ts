@@ -13,13 +13,12 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import {
-  IssueTrackerKind,
-  type IssueActor,
-  type IssueCapabilities,
-  type IssueEvent,
-  type IssueState,
-  type StandaloneIssueTrackerDescriptor,
+import type {
+  IssueActor,
+  IssueCapabilities,
+  IssueEvent,
+  IssueState,
+  StandaloneIssueTrackerDescriptor,
 } from "@t3tools/contracts/issue";
 import {
   IssueTrackerError,
@@ -29,7 +28,9 @@ import {
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
-const KIND = IssueTrackerKind.make("youtrack");
+import * as YouTrackCli from "./YouTrackCli.ts";
+
+const KIND = YouTrackCli.kind;
 const REQUEST_TIMEOUT = "30 seconds";
 const COMMENTS_PAGE = 50;
 const EVENTS_PAGE = 100;
@@ -178,18 +179,12 @@ const decodeRefusal = Schema.decodeUnknownOption(
   ),
 );
 
-const fail = (
-  operation: string,
-  reason: IssueTrackerError["reason"],
-  detail: string,
-  cause?: unknown,
-) =>
+const fail = (operation: string, reason: IssueTrackerError["reason"], detail: string) =>
   new IssueTrackerError({
     tracker: KIND,
     operation,
     reason,
     detail,
-    ...(cause === undefined ? {} : { cause }),
   });
 
 interface Site {
@@ -373,9 +368,10 @@ function textClauses(scope: string, query: string): string[] {
 export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
+  const cli = yield* YouTrackCli.make;
 
   const storedSite = (operation: string) =>
-    host.credentials.get(KIND).pipe(
+    host.credentials.get(KIND, cli).pipe(
       Effect.flatMap(
         Effect.fromOption(() =>
           fail(operation, "unauthenticated", "YouTrack is not connected on this server."),
@@ -387,6 +383,7 @@ export const make = Effect.gen(function* () {
   const refusal = Effect.fn("YouTrackIssueTracker.refusal")(function* (
     operation: string,
     response: HttpClientResponse.HttpClientResponse,
+    token: string,
   ): Effect.fn.Return<never, IssueTrackerError> {
     const body = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
     const said = Option.getOrUndefined(decodeRefusal(body));
@@ -395,7 +392,7 @@ export const make = Effect.gen(function* () {
     const detail =
       (unknownName ? said.error_children?.[0]?.error : undefined) ?? said?.error_description;
     if (response.status === 401) {
-      return yield* fail(operation, "unauthenticated", "YouTrack rejected the permanent token.");
+      return yield* fail(operation, "unauthenticated", "YouTrack rejected the credential.");
     }
     return yield* fail(
       operation,
@@ -404,7 +401,8 @@ export const make = Effect.gen(function* () {
         : response.status === 404 || unknownName
           ? "not-found"
           : "failed",
-      detail?.trim() || `YouTrack returned HTTP ${response.status}. Check the site address.`,
+      detail?.trim().replaceAll(token, "[redacted]") ||
+        `YouTrack returned HTTP ${response.status}. Check the site address.`,
     );
   });
 
@@ -420,8 +418,9 @@ export const make = Effect.gen(function* () {
     const request = HttpClientRequest.make(method)(`${site.base}/api/${path}`, {
       urlParams: query,
     }).pipe(HttpClientRequest.acceptJson, HttpClientRequest.bearerToken(site.token));
-    const unreachable = (cause: unknown) =>
-      fail(operation, "failed", "YouTrack could not be reached. Check the site address.", cause);
+    // HTTP and decoding errors can retain the authorized request or response body.
+    const unreachable = () =>
+      fail(operation, "failed", "YouTrack could not be reached. Check the site address.");
     return yield* Effect.gen(function* () {
       const response = yield* httpClient
         .execute(
@@ -429,21 +428,20 @@ export const make = Effect.gen(function* () {
         )
         .pipe(Effect.mapError(unreachable));
       if (response.status < 200 || response.status >= 300) {
-        return yield* refusal(operation, response);
+        return yield* refusal(operation, response, site.token);
       }
       return yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(
-        Effect.mapError((cause) =>
+        Effect.mapError(() =>
           fail(
             operation,
             "failed",
             "YouTrack returned an unexpected body. Check the site address.",
-            cause,
           ),
         ),
       );
     }).pipe(
       Effect.timeout(REQUEST_TIMEOUT),
-      Effect.mapError((error) => (Cause.isTimeoutError(error) ? unreachable(error) : error)),
+      Effect.mapError((error) => (Cause.isTimeoutError(error) ? unreachable() : error)),
       // A followed redirect turns a write into a read, which would look like it was saved.
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
     );
@@ -551,6 +549,7 @@ export const make = Effect.gen(function* () {
     kind: KIND,
     capabilities: CAPABILITIES,
     standalone: DESCRIPTOR,
+    cli,
     parseIssueUrl: parseYouTrackIssueUrl,
 
     probeCredential: Effect.fn("YouTrackIssueTracker.probeCredential")(function* (credential) {

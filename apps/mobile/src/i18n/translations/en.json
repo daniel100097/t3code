@@ -4049,6 +4049,8 @@
     ]
   ],
   "12ebc88b678d7a97": "Issues cannot be browsed for this host yet.",
+  "c4430a3153e7d484": "Disconnecting from T3 Code leaves the CLI signed in.",
+  "5b95534dba65cb98": "Use a CLI profile on this server or enter credentials manually.",
   "bee6095ec0820dd2": "Not connected. Add your personal API key to list its issues.",
   "6c9e9697e0097edd": "Not connected. Add your API token to list its issues.",
   "896097d1960b4dee": "Not connected. Add your permanent token to list its issues.",

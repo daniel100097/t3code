@@ -683,6 +683,12 @@ export const IssueTrackerScope = Schema.Struct({
 });
 export type IssueTrackerScope = typeof IssueTrackerScope.Type;
 
+export const IssueTrackerCliProfile = Schema.Struct({
+  alias: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  site: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+});
+export type IssueTrackerCliProfile = typeof IssueTrackerCliProfile.Type;
+
 /**
  * A standalone tracker as the settings page sees it: the descriptor, whether a credential is
  * stored and still works, and the scopes it can reach. `scopes` is empty until connected.
@@ -700,6 +706,9 @@ export const IssueTrackerConnection = Schema.Struct({
   /** The workspace the credential reaches, as its issue URLs name it; links elsewhere are foreign. */
   workspace: Schema.optional(TrimmedNonEmptyString),
   scopes: Schema.Array(IssueTrackerScope),
+  /** Available profiles on this environment, only for clients allowed to connect. */
+  cliProfiles: Schema.optional(Schema.Array(IssueTrackerCliProfile)),
+  cliProfile: Schema.optional(IssueTrackerCliProfile),
   /** What was saved for each of `credential.fields`, so a form can show and resend it. */
   fields: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
@@ -729,7 +738,9 @@ export const IssueTrackerConnectInput = Schema.Struct({
   tracker: IssueTrackerKind,
   accountId: Schema.optional(IssueTrackerAccountId),
   addAccount: Schema.optional(Schema.Boolean),
-  token: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
+  token: Schema.NullOr(
+    Schema.Union([TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)), IssueTrackerCliProfile]),
+  ),
   /** A value for each of the tracker's `credential.fields`; ignored when disconnecting. */
   fields: Schema.optional(
     Schema.Record(Schema.String, TrimmedNonEmptyString.check(Schema.isMaxLength(512))),

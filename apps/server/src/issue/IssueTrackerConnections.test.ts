@@ -1,6 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as YouTrackCli from "@t3tools/issue-tracker-youtrack/server/cli";
+import * as YouTrackIssueTracker from "@t3tools/issue-tracker-youtrack/server/driver";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -20,6 +25,7 @@ import * as ServerConfig from "../config.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as IssueTrackerConnections from "./IssueTrackerConnections.ts";
+import * as IssueTrackerHostLive from "./IssueTrackerHostLive.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
 const LINEAR = IssueTrackerKind.make("linear");
@@ -44,6 +50,140 @@ const readSecrets = Effect.gen(function* () {
 });
 
 describe("IssueTrackerConnections", () => {
+  it.effect("uses only the selected CLI profile's bound site and stores only its reference", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const site = "https://example.test/youtrack";
+      const profile = { alias: "work", site };
+      const second = { alias: "other", site: "https://other.test" };
+      const config = path.join(root, "youtrack", "config.json");
+      yield* fs.makeDirectory(path.dirname(config));
+      const writeConfig = (url: string) =>
+        fs.writeFileString(
+          config,
+          JSON.stringify({
+            currentInstance: second.alias,
+            instances: {
+              work: { url },
+              other: { url: second.site },
+              file: { url: site, token: "fixture-file" },
+              unsafe: { url: "http://example.test" },
+              invalid: { url: "https://user:pass@example.test" },
+            },
+          }),
+        );
+      yield* writeConfig(site + "/");
+      let binding = site;
+      let reads = 0;
+      let requests = 0;
+      let expected = "fixture-first";
+      const http = HttpClient.make((request) =>
+        Effect.sync(() => {
+          requests++;
+          const other = request.url.startsWith(second.site + "/api/");
+          expect(other || request.url.startsWith(site + "/api/")).toBe(true);
+          const token = other ? "fixture-other" : expected;
+          expect(request.headers.authorization === "Bearer " + token).toBe(true);
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json(request.url.endsWith("/users/me") ? { login: "test-user" } : []),
+          );
+        }),
+      );
+      const registry = Layer.effect(
+        IssueTrackerRegistry.IssueTrackerRegistry,
+        YouTrackIssueTracker.make.pipe(
+          Effect.map((api) => IssueTrackerRegistry.fromTrackers([api])),
+        ),
+      ).pipe(
+        Layer.provide(IssueTrackerHostLive.layer),
+        Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+      );
+      const layer = IssueTrackerConnections.layer.pipe(
+        Layer.provideMerge(registry),
+        Layer.provideMerge(IssueTrackerBindings.layer),
+        Layer.provideMerge(ServerSecretStore.layer),
+        Layer.provideMerge(
+          Layer.merge(
+            SqlitePersistence.layerMemory,
+            ServerConfig.layerTest(root, { prefix: "t3-cli-" }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const connections = yield* IssueTrackerConnections.IssueTrackerConnections;
+        const tracker = YouTrackCli.kind;
+        expect((yield* connections.list).trackers[0]?.cliProfiles).toBeUndefined();
+        expect((yield* connections.listForSettings).trackers[0]?.cliProfiles).toEqual([
+          profile,
+          second,
+        ]);
+        expect(reads).toBe(0);
+        yield* Effect.flip(
+          connections.connect({ tracker, token: profile, fields: { site: second.site } }),
+        );
+        yield* Effect.flip(
+          connections.connect({ tracker, token: { ...profile, site: second.site } }),
+        );
+        expect(reads).toBe(0);
+        binding = second.site;
+        yield* Effect.flip(connections.connect({ tracker, token: profile }));
+        expect(requests).toBe(0);
+        binding = site;
+        const result = yield* connections.connect({ tracker, token: profile });
+        expect(result.account).toBe("test-user");
+        expect(JSON.stringify(result).includes(expected)).toBe(false);
+        expect(Object.values(yield* readSecrets)).toEqual([
+          JSON.stringify({ cliProfile: profile }),
+        ]);
+        expect((yield* connections.listForSettings).trackers[0]?.cliProfiles).toEqual([second]);
+        const { accountId } = yield* connections.connect({
+          tracker,
+          token: second,
+          addAccount: true,
+        });
+        expect(accountId).toBeDefined();
+        const both = yield* connections.listForSettings;
+        expect(both.trackers[0]?.cliProfiles).toBeUndefined();
+        expect(both.accounts?.[0]?.cliProfile).toEqual(second);
+        yield* connections.connect({ tracker, accountId, token: null });
+        const [api] = yield* (yield* IssueTrackerRegistry.IssueTrackerRegistry).standalone;
+        const viewer = api!.getViewer({ cwd: root, host: "youtrack" });
+        expected = "fixture-renewed";
+        expect(yield* viewer).toBe("test-user");
+        const before = requests;
+        binding = "https://example.test/elsewhere";
+        yield* Effect.flip(viewer);
+        binding = site;
+        yield* writeConfig(second.site);
+        yield* Effect.flip(viewer);
+        expect(requests).toBe(before);
+        const beforeDisconnect = reads;
+        yield* connections.connect({ tracker, token: null });
+        expect(yield* readSecrets).toEqual({});
+        expect(reads).toBe(beforeDisconnect);
+        expected = "fixture-manual";
+        yield* connections.connect({ tracker, token: expected, fields: { site } });
+        expect(yield* viewer).toBe("test-user");
+        expect(reads).toBe(beforeDisconnect);
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(HostProcess.Environment, { XDG_CONFIG_HOME: root }),
+        Effect.provideService(YouTrackCli.WindowsRead, (target) => {
+          reads++;
+          if (target === "youtrack-cli-url:other") return second.site;
+          if (target === "youtrack-cli:other") return "fixture-other";
+          if (target === "youtrack-cli-url:work") return binding;
+          if (target === "youtrack-cli:work") return expected;
+          throw new Error("Unexpected test profile");
+        }),
+      );
+    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("keeps each account's key and bindings apart, and no key past its account", () => {
     let probing = Deferred.makeUnsafe<void>();
     let released = Deferred.makeUnsafe<void>();
@@ -110,6 +250,13 @@ describe("IssueTrackerConnections", () => {
     );
     return Effect.gen(function* () {
       const connections = yield* IssueTrackerConnections.IssueTrackerConnections;
+      yield* Effect.flip(
+        connections.connect({
+          tracker: LINEAR,
+          token: { alias: "work", site: "https://example.test" },
+        }),
+      );
+      expect(yield* readSecrets).toEqual({});
       yield* connections.connect({ tracker: LINEAR, token: "work" });
       const { accountId } = yield* connections.connect({
         tracker: LINEAR,

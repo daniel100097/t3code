@@ -1013,6 +1013,8 @@
     ]
   ],
   "12ebc88b678d7a97": "Issues dieses Hosts können noch nicht angezeigt werden.",
+  "c4430a3153e7d484": "Wenn du die Verbindung zu T3 Code trennst, bleibst du in der CLI angemeldet.",
+  "5b95534dba65cb98": "Verwende ein CLI-Profil auf diesem Server oder gib die Zugangsdaten manuell ein.",
   "bee6095ec0820dd2": "Nicht verbunden. Füge deinen persönlichen API-Schlüssel hinzu, um die Issues aufzulisten.",
   "6c9e9697e0097edd": "Nicht verbunden. Füge dein API-Token hinzu, um die Issues aufzulisten.",
   "896097d1960b4dee": "Nicht verbunden. Füge dein permanentes Token hinzu, um die Issues aufzulisten.",
@@ -9165,6 +9167,7 @@
   "27bc969b35a90c51": ["Verbinde einen zweiten ", ["tracker"], "-Workspace oder -Nutzer."],
   "88800e359e197493": ["Für das neue ", ["tracker"], "-Konto."],
   "a2d95d39d3398bda": "Anmeldedaten abgelehnt",
+  "d356add77d113720": "Trennen",
   "9eae463720500113": "Auf dem Server gespeichert.",
   "b6e27ab2537ef874": "Erstellen",
   "6d8e4ebc889bace9": "Konto hinzufügen",

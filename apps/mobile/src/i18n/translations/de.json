@@ -4115,6 +4115,8 @@
     ]
   ],
   "12ebc88b678d7a97": "Issues dieses Hosts können noch nicht angezeigt werden.",
+  "c4430a3153e7d484": "Wenn du die Verbindung zu T3 Code trennst, bleibst du in der CLI angemeldet.",
+  "5b95534dba65cb98": "Verwende ein CLI-Profil auf diesem Server oder gib die Zugangsdaten manuell ein.",
   "bee6095ec0820dd2": "Nicht verbunden. Füge deinen persönlichen API-Schlüssel hinzu, um die Issues aufzulisten.",
   "6c9e9697e0097edd": "Nicht verbunden. Füge dein API-Token hinzu, um die Issues aufzulisten.",
   "896097d1960b4dee": "Nicht verbunden. Füge dein permanentes Token hinzu, um die Issues aufzulisten.",

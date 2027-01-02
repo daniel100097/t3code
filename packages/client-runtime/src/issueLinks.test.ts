@@ -55,7 +55,7 @@ describe("resolveIssueLinkTarget", () => {
       account: "julius",
       detail: null,
       workspace: cloud,
-      scopes: [{ key: "WEB", name: "Cloud website" }],
+      scopes: [],
     };
     const resolve = (url: string) =>
       resolveIssueLinkTarget({
@@ -69,7 +69,6 @@ describe("resolveIssueLinkTarget", () => {
               accountId,
               fields: { site },
               workspace,
-              scopes: [{ key: "WEB", name: "Web platform" }],
             },
           ],
           bindings: { [ProjectId.make("p1")]: { tracker, scope: "WEB" } },
@@ -77,17 +76,11 @@ describe("resolveIssueLinkTarget", () => {
         },
       });
     const ref = { tracker, projectId: "p2", host: "youtrack", scope: "WEB", key: "WEB-7" };
-    expect(resolve(`https://${cloud}/issue/WEB-7`)).toMatchObject({
-      ref: { ...ref, projectId: "p1" },
-      scopeName: "Cloud website",
-    });
-    expect(resolve(`${site}/issue/WEB-7/fix-it?tab=comments`)).toMatchObject({
-      ref,
-      scopeName: "Web platform",
-    });
-    expect(resolve(`${site}/issue/OPS-1`)).toMatchObject({
-      ref: { projectId: "p2", scope: "OPS" },
-      scopeName: undefined,
+    expect(resolve(`https://${cloud}/issue/WEB-7`)?.ref).toEqual({ ...ref, projectId: "p1" });
+    expect(resolve(`${site}/issue/WEB-7/fix-it?tab=comments`)?.ref).toEqual(ref);
+    expect(resolve(`${site}/issue/OPS-1`)?.ref).toMatchObject({
+      projectId: "p2",
+      scope: "OPS",
     });
     expect(resolve(`${site}/projects/WEB/issues/WEB-7`)?.ref).toEqual(ref);
     expect(resolve("https://tickets.test:8443/team/issue/WEB-7")).toBeNull();

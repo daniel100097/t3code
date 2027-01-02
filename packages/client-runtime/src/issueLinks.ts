@@ -10,6 +10,10 @@ import {
   LINEAR_KIND,
   parseLinearIssueUrl,
 } from "@t3tools/issue-tracker-linear/shared/issueUrl";
+import {
+  YOUTRACK_KIND,
+  parseYouTrackIssueUrl,
+} from "@t3tools/issue-tracker-youtrack/shared/issueUrl";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
@@ -63,8 +67,12 @@ function parseIssueLink(
 
 function parseStandaloneIssueLink(url: string) {
   try {
-    const link = parseLinearIssueUrl(new URL(url));
-    return link === null ? null : { tracker: LINEAR_KIND, link };
+    const parsed = new URL(url);
+    const linear = parseLinearIssueUrl(parsed);
+    if (linear !== null) return { tracker: LINEAR_KIND, link: linear };
+    if (parsed.hostname === LINEAR_HOST) return null;
+    const link = parseYouTrackIssueUrl(parsed);
+    return link === null ? null : { tracker: YOUTRACK_KIND, link, protocol: parsed.protocol };
   } catch {
     return null;
   }
@@ -82,7 +90,7 @@ const LINEAR_LINK_HINT_PATTERN = new RegExp(
 
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
-  return LINEAR_LINK_HINT_PATTERN.test(text);
+  return LINEAR_LINK_HINT_PATTERN.test(text) || /\/issues?\/\w+-[1-9]\d*/u.test(text);
 }
 
 /**
@@ -101,12 +109,16 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   const { tracker, link } = parsed;
   const accounts = new Set(
     [...trackers.trackers, ...(trackers.accounts ?? [])]
-      .filter(
-        (connection) =>
-          connection.tracker === tracker &&
-          connection.account !== null &&
-          connection.workspace?.toLowerCase() === link.workspace.toLowerCase(),
-      )
+      .filter((connection) => {
+        if (connection.tracker !== tracker || connection.account === null) return false;
+        if (tracker === LINEAR_KIND) {
+          return connection.workspace?.toLowerCase() === link.workspace.toLowerCase();
+        }
+        // YouTrack's workspace includes a case-sensitive mount path but omits the scheme.
+        const site = connection.fields?.["site"]?.trim() ?? "";
+        const protocol = /^http:\/\//iu.test(site) ? "http:" : "https:";
+        return connection.workspace === link.workspace && parsed.protocol === protocol;
+      })
       .map((connection) => connection.accountId ?? null),
   );
   if (accounts.size === 0) return null;

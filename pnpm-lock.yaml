@@ -1860,6 +1860,9 @@ importers:
       '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../issue-tracker-linear
+      '@t3tools/issue-tracker-youtrack':
+        specifier: workspace:*
+        version: link:../issue-tracker-youtrack
       '@t3tools/provider-acp-registry':
         specifier: workspace:*
         version: link:../provider-acp-registry
